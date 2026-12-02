@@ -5,6 +5,8 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -182,13 +184,11 @@ public class TimerService extends Service {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         );
         bubbleParams.gravity = Gravity.TOP | Gravity.START;
-        int[] pos = TimerStore.bubblePosition(this);
-        bubbleParams.x = pos[0];
-        bubbleParams.y = pos[1];
+        applySavedPosition();
 
         // Arrastrar para mover; tocar para abrir la app.
         bubble.setOnTouchListener(new View.OnTouchListener() {
@@ -209,13 +209,19 @@ public class TimerService extends Service {
                     case MotionEvent.ACTION_MOVE:
                         float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
                         if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) moved = true;
-                        bubbleParams.x = startX + Math.round(dx);
-                        bubbleParams.y = startY + Math.round(dy);
+                        int[] max = maxPosition();
+                        bubbleParams.x = clamp(startX + Math.round(dx), 0, max[0]);
+                        bubbleParams.y = clamp(startY + Math.round(dy), 0, max[1]);
                         if (bubble != null) windowManager.updateViewLayout(bubble, bubbleParams);
                         return true;
                     case MotionEvent.ACTION_UP:
                         if (moved) {
-                            TimerStore.saveBubblePosition(TimerService.this, bubbleParams.x, bubbleParams.y);
+                            int[] m = maxPosition();
+                            TimerStore.saveBubblePosition(
+                                TimerService.this,
+                                m[0] > 0 ? bubbleParams.x / (float) m[0] : 0f,
+                                m[1] > 0 ? bubbleParams.y / (float) m[1] : 0f
+                            );
                         } else {
                             try {
                                 TimerNotifications.openApp(TimerService.this).send();
@@ -232,6 +238,62 @@ public class TimerService extends Service {
             windowManager.addView(bubble, bubbleParams);
         } catch (Exception e) {
             bubble = null;
+        }
+    }
+
+    // ---- posición de la burbuja: siempre dentro de la pantalla ----
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    /** Tamaño actual de la pantalla (cambia al rotar). */
+    private int[] screenSize() {
+        if (Build.VERSION.SDK_INT >= 30 && windowManager != null) {
+            Rect b = windowManager.getCurrentWindowMetrics().getBounds();
+            return new int[] { b.width(), b.height() };
+        }
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        return new int[] { dm.widthPixels, dm.heightPixels };
+    }
+
+    /** Máximo x/y para que la burbuja entre completa en la pantalla. */
+    private int[] maxPosition() {
+        int w = 0, h = 0;
+        if (bubble != null) {
+            w = bubble.getWidth();
+            h = bubble.getHeight();
+            if (w == 0 || h == 0) {
+                bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+                w = bubble.getMeasuredWidth();
+                h = bubble.getMeasuredHeight();
+            }
+        }
+        int[] s = screenSize();
+        return new int[] { Math.max(0, s[0] - w), Math.max(0, s[1] - h) };
+    }
+
+    private void applySavedPosition() {
+        if (bubbleParams == null) return;
+        float[] f = TimerStore.bubblePosition(this);
+        int[] max = maxPosition();
+        bubbleParams.x = Math.round(f[0] * max[0]);
+        bubbleParams.y = Math.round(f[1] * max[1]);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Al rotar, reubicamos la burbuja en la misma posición relativa (y dentro de la pantalla).
+        if (bubble != null && windowManager != null) {
+            handler.post(() -> {
+                if (bubble == null) return;
+                applySavedPosition();
+                try {
+                    windowManager.updateViewLayout(bubble, bubbleParams);
+                } catch (Exception ignored) {
+                }
+            });
         }
     }
 

@@ -99,7 +99,10 @@ public class TrainingPlugin extends Plugin {
 
     @PluginMethod
     public void setBubble(PluginCall call) {
-        TimerStore.setBubbleEnabled(getContext(), Boolean.TRUE.equals(call.getBoolean("enabled", true)));
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        // Activarla de nuevo la devuelve a su lugar inicial (por si quedó en un lugar incómodo).
+        if (enabled && !TimerStore.isBubbleEnabled(getContext())) TimerStore.resetBubblePosition(getContext());
+        TimerStore.setBubbleEnabled(getContext(), enabled);
         TimerService.refresh(getContext());
         call.resolve();
     }

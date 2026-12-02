@@ -121,12 +121,29 @@ public final class TimerStore {
     public static boolean isBubbleEnabled(Context c) { return prefs(c).getBoolean("bubble", true); }
     public static void setBubbleEnabled(Context c, boolean v) { prefs(c).edit().putBoolean("bubble", v).apply(); }
 
-    public static int[] bubblePosition(Context c) {
+    /**
+     * Posición de la burbuja como proporción del espacio disponible (0..1), no en píxeles:
+     * así sobrevive a rotaciones (antes, moverla con YouTube en horizontal la dejaba fuera de
+     * la pantalla en vertical).
+     */
+    public static final float DEFAULT_BUBBLE_FX = 0.04f, DEFAULT_BUBBLE_FY = 0.18f;
+
+    public static float[] bubblePosition(Context c) {
         SharedPreferences p = prefs(c);
-        return new int[] { p.getInt("bubbleX", 24), p.getInt("bubbleY", 260) };
+        return new float[] {
+            clamp01(p.getFloat("bubbleFx", DEFAULT_BUBBLE_FX)),
+            clamp01(p.getFloat("bubbleFy", DEFAULT_BUBBLE_FY)),
+        };
     }
-    public static void saveBubblePosition(Context c, int x, int y) {
-        prefs(c).edit().putInt("bubbleX", x).putInt("bubbleY", y).apply();
+    public static void saveBubblePosition(Context c, float fx, float fy) {
+        prefs(c).edit().putFloat("bubbleFx", clamp01(fx)).putFloat("bubbleFy", clamp01(fy)).apply();
+    }
+    public static void resetBubblePosition(Context c) {
+        // también borra la posición en píxeles de la versión 1.0.x
+        prefs(c).edit().remove("bubbleFx").remove("bubbleFy").remove("bubbleX").remove("bubbleY").apply();
+    }
+    private static float clamp01(float v) {
+        return Float.isNaN(v) ? 0f : Math.max(0f, Math.min(1f, v));
     }
 
     /** Acción tocada en la notificación/burbuja que la web todavía no procesó. */
